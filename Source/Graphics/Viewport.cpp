@@ -808,7 +808,7 @@ struct Viewport::Impl {
                 errMsg = static_cast<const char*>(errors->GetBufferPointer());
                 errors->Release();
             }
-            ShaderCompileErrorRecord rec{path.filename().u8string(), entry, errMsg};
+            ShaderCompileErrorRecord rec{path.filename().string(), entry, errMsg};
             diagnostics.shaderErrors.push_back(rec);
             Core::Log::Error("Graphics", rec.file + " (" + rec.entryPoint + "): " + rec.message);
             return false;

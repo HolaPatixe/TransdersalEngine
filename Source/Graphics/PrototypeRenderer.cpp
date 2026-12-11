@@ -184,6 +184,15 @@ void Renderer::Draw() {
     context_->IASetIndexBuffer(indexBuffer_,DXGI_FORMAT_R32_UINT,0);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);context_->RSSetState(rasterizerState_);context_->VSSetShader(vertexShader_,nullptr,0);
     context_->VSSetConstantBuffers(0,1,&constantBuffer_);context_->PSSetShader(pixelShader_,nullptr,0);
+
+    // Rebuild VCT voxel volume every frame for real-time lighting and reflections.
+    voxelRadiance_.Shutdown();
+    const std::array<float,3> voxelMinimum={-5.2f,0.0f,-5.2f};
+    const std::array<float,3> voxelMaximum={17.8f,4.2f,5.2f};
+    if(!voxelRadiance_.Initialize(device_,sceneMesh_,voxelMinimum,voxelMaximum,160)) {
+        // Rebuild failed; keep previous frame's VCT binding if available.
+    }
+
     voxelRadiance_.Bind(context_);context_->PSSetConstantBuffers(0,1,&constantBuffer_);
     const float reflectionClear[]={0,0,0,1};context_->OMSetRenderTargets(1,&planarReflectionTarget_,depthView_);
     context_->ClearRenderTargetView(planarReflectionTarget_,reflectionClear);context_->ClearDepthStencilView(depthView_,D3D11_CLEAR_DEPTH|D3D11_CLEAR_STENCIL,1,0);

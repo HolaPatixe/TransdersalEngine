@@ -92,7 +92,7 @@ bool WriteCatalog(const Project& project, std::string* error) {
         output << "TRANSDERSAL_ASSET_CATALOG 1\n";
         for (const auto& asset : project.assets) {
             output << std::hex << std::setw(16) << std::setfill('0') << asset.id << std::dec << '\t'
-                   << TypeCode(asset.type) << '\t' << asset.path.generic_u8string() << '\n';
+                   << TypeCode(asset.type) << '\t' << asset.path.generic_string() << '\n';
         }
         output.flush();
         if (!output) {
@@ -148,8 +148,8 @@ bool ReadCatalog(Project& project, std::string* error) {
         record.path = std::filesystem::u8path(line.substr(second + 1));
         if (!record.id || !IsSafeRelative(record.path))
             return Fail(error, "Unsafe asset path or empty ID at .tassets line " + std::to_string(lineNumber));
-        if (!seenIds.insert(record.id).second || !seenPaths.insert(record.path.generic_u8string()).second) {
-            Core::Log::Warning("Project", "Skipping duplicate catalog entry: " + record.path.generic_u8string());
+        if (!seenIds.insert(record.id).second || !seenPaths.insert(record.path.generic_string()).second) {
+            Core::Log::Warning("Project", "Skipping duplicate catalog entry: " + record.path.generic_string());
             continue;
         }
         record.missing = !std::filesystem::exists(project.rootPath / record.path);
@@ -202,13 +202,13 @@ void SaveRecentProjects(const std::vector<RecentProjectEntry>& entries) {
     std::size_t count = 0;
     for (const auto& entry : entries) {
         if (count++ >= 12) break;
-        output << entry.name << '\t' << entry.filePath.generic_u8string() << '\n';
+        output << entry.name << '\t' << entry.filePath.generic_string() << '\n';
     }
 }
 }
 
 AssetId ProjectManager::ComputeAssetId(const std::filesystem::path& relativePath) {
-    const std::string value = relativePath.generic_u8string();
+    const std::string value = relativePath.generic_string();
     AssetId hash = 14695981039346656037ull;
     for (unsigned char byte : value) {
         hash ^= byte;
@@ -275,7 +275,7 @@ bool ProjectManager::Create(const std::filesystem::path& location, ProjectTempla
         root = location.parent_path();
         if (root.empty()) root = std::filesystem::current_path();
     } else {
-        const std::string folderName = location.filename().u8string();
+        const std::string folderName = location.filename().string();
         if (folderName.empty()) return Fail(error, "The project folder needs a name.");
         filePath = location / (std::filesystem::u8path(folderName + ".tprojects"));
     }
@@ -294,7 +294,9 @@ bool ProjectManager::Create(const std::filesystem::path& location, ProjectTempla
     };
 
     Project created;
-    created.name = root.filename().u8string();
+    created.settings.BindRegistry(&ProjectSettings::GetGlobalSettingsRegistry());
+    ProjectSettings::RegisterAllSettings();
+    created.name = root.filename().string();
     created.filePath = filePath;
     created.rootPath = root;
     created.assetRegistryPath = root / "Content.tassets";
@@ -436,6 +438,34 @@ bool ProjectManager::Open(const std::filesystem::path& filePath, Project& projec
     if (!Gameplay::SceneIO::Load(opened.startupScenePath, opened.scene, error)) return false;
     if (!ReadCatalog(opened, error)) return false;
 
+    opened.settings.BindRegistry(&ProjectSettings::GetGlobalSettingsRegistry());
+    ProjectSettings::RegisterAllSettings();
+
+    // Deserialize settings from the manifest file.
+    {
+        std::ifstream input(filePath);
+        input.imbue(std::locale::classic());
+        if (input) {
+            std::string line;
+            bool inSettings = false;
+            std::stringstream settingsStream;
+            while (std::getline(input, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line == "[ProjectSettings]") {
+                    inSettings = true;
+                    continue;
+                }
+                if (inSettings) {
+                    if (line.empty() || line[0] == '[') break;
+                    settingsStream << line << "\n";
+                }
+            }
+            if (!settingsStream.str().empty()) {
+                opened.settings.Deserialize(settingsStream, error);
+            }
+        }
+    }
+
     RecordRecentProject(opened);
     project = std::move(opened);
     if (error) error->clear();
@@ -463,13 +493,14 @@ bool ProjectManager::SaveManifest(const Project& project, std::string* error) {
         if (!manifest) return Fail(error, "Could not create the .tprojects file.");
         manifest << "TRANSDERSAL_PROJECTS 1\n"
                  << "name=" << project.name << '\n'
-                 << "asset_catalog=" << relCatalog.generic_u8string() << '\n'
-                 << "content_root=" << relContent.generic_u8string() << '\n'
-                 << "startup_scene=" << relStartup.generic_u8string() << '\n'
+                 << "asset_catalog=" << relCatalog.generic_string() << '\n'
+                 << "content_root=" << relContent.generic_string() << '\n'
+                 << "startup_scene=" << relStartup.generic_string() << '\n'
                  << "shadow_quality=" << (project.shadowQuality.empty() ? std::string("High") : project.shadowQuality) << '\n'
                  << "default_gravity=" << project.defaultGravity << '\n'
-                 << "graphics_preset=" << (project.graphics.preset.empty() ? std::string("High") : project.graphics.preset) << '\n'
-                 << "shadows_enabled=" << (project.graphics.shadowsEnabled ? 1 : 0) << '\n'
+                 << "graphics_preset=" << (project.graphics.preset.empty() ? std::string("High") : project.graphics.preset) << '\n';
+        project.settings.Serialize(manifest);
+        manifest << "shadows_enabled=" << (project.graphics.shadowsEnabled ? 1 : 0) << '\n'
                  << "shadow_resolution=" << project.graphics.shadowResolution << '\n'
                  << "cascade_count=" << project.graphics.cascadeCount << '\n'
                  << "shadow_distance=" << project.graphics.shadowDistance << '\n'
@@ -522,7 +553,7 @@ bool ProjectManager::RefreshCatalog(Project& project, std::size_t* missingCount,
     std::size_t added = 0;
     std::unordered_set<std::string> knownPaths;
     for (auto& record : project.assets) {
-        const std::string key = record.path.generic_u8string();
+        const std::string key = record.path.generic_string();
         knownPaths.insert(key);
         record.missing = !std::filesystem::exists(project.rootPath / record.path);
         if (record.missing) ++missing;
@@ -537,9 +568,9 @@ bool ProjectManager::RefreshCatalog(Project& project, std::size_t* missingCount,
             if (inferred == AssetType::Unknown) continue;
             const auto rel = std::filesystem::relative(entry.path(), project.rootPath, ec);
             if (ec || !IsSafeRelative(rel)) continue;
-            const std::string key = rel.generic_u8string();
+            const std::string key = rel.generic_string();
             if (knownPaths.insert(key).second) {
-                project.assets.push_back({ComputeAssetId(rel), inferred, rel.generic_u8string(), false});
+                project.assets.push_back({ComputeAssetId(rel), inferred, rel.generic_string(), false});
                 ++added;
             }
         }
@@ -556,7 +587,7 @@ bool ProjectManager::RefreshCatalog(Project& project, std::size_t* missingCount,
         if (Assets::MaterialIO::Load(project.rootPath / record.path, mat, nullptr)) {
             for (const auto& texRel : {mat.albedoTexture, mat.normalTexture, mat.roughnessTexture}) {
                 if (!texRel.empty() && !std::filesystem::exists(project.rootPath / std::filesystem::u8path(texRel))) {
-                    Core::Log::Warning("Project", "Material '" + record.path.generic_u8string() + "' references missing texture '" + texRel + "'");
+                    Core::Log::Warning("Project", "Material '" + record.path.generic_string() + "' references missing texture '" + texRel + "'");
                 }
             }
         }
@@ -598,7 +629,7 @@ bool ProjectManager::ImportAsset(Project& project, const std::filesystem::path& 
         if (outputPath.empty()) return Fail(error, "Too many assets with the same mesh name in this project.");
         if (!Assets::MeshIO::WriteTMesh(outputPath, mesh, error)) return false;
         const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-        AssetRecord record{ComputeAssetId(rel), AssetType::Mesh, rel.generic_u8string(), false};
+        AssetRecord record{ComputeAssetId(rel), AssetType::Mesh, rel.generic_string(), false};
         project.assets.push_back(record);
         if (!WriteCatalog(project, error)) {
             project.assets.pop_back();
@@ -620,7 +651,7 @@ bool ProjectManager::ImportAsset(Project& project, const std::filesystem::path& 
         std::filesystem::copy_file(sourceFile, outputPath, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) return Fail(error, "Could not copy texture into project: " + ec.message());
         const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-        AssetRecord record{ComputeAssetId(rel), AssetType::Texture, rel.generic_u8string(), false};
+        AssetRecord record{ComputeAssetId(rel), AssetType::Texture, rel.generic_string(), false};
         project.assets.push_back(record);
         if (!WriteCatalog(project, error)) {
             project.assets.pop_back();
@@ -639,7 +670,7 @@ bool ProjectManager::ImportAsset(Project& project, const std::filesystem::path& 
         std::filesystem::copy_file(sourceFile, outputPath, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) return Fail(error, "Could not copy shader into project: " + ec.message());
         const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-        AssetRecord record{ComputeAssetId(rel), AssetType::Shader, rel.generic_u8string(), false};
+        AssetRecord record{ComputeAssetId(rel), AssetType::Shader, rel.generic_string(), false};
         project.assets.push_back(record);
         if (!WriteCatalog(project, error)) {
             project.assets.pop_back();
@@ -663,10 +694,10 @@ bool ProjectManager::CreateMaterialAsset(Project& project, const std::string& na
     const auto outputPath = UniqueDestinationPath(project.contentRoot / "Materials", stem.wstring(), L".tmat");
     if (outputPath.empty()) return Fail(error, "Could not allocate material filename.");
     MaterialData mat = material;
-    mat.name = outputPath.stem().u8string();
+    mat.name = outputPath.stem().string();
     if (!Assets::MaterialIO::Save(outputPath, mat, error)) return false;
     const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-    AssetRecord record{ComputeAssetId(rel), AssetType::Material, rel.generic_u8string(), false};
+    AssetRecord record{ComputeAssetId(rel), AssetType::Material, rel.generic_string(), false};
     project.assets.push_back(record);
     if (!WriteCatalog(project, error)) {
         project.assets.pop_back();
@@ -688,7 +719,7 @@ bool ProjectManager::CreateProceduralMeshAsset(Project& project, const std::stri
     if (outputPath.empty()) return Fail(error, "Could not allocate mesh filename.");
     if (!Assets::MeshIO::WriteTMesh(outputPath, mesh, error)) return false;
     const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-    AssetRecord record{ComputeAssetId(rel), AssetType::Mesh, rel.generic_u8string(), false};
+    AssetRecord record{ComputeAssetId(rel), AssetType::Mesh, rel.generic_string(), false};
     project.assets.push_back(record);
     if (!WriteCatalog(project, error)) {
         project.assets.pop_back();
@@ -709,10 +740,10 @@ bool ProjectManager::CreateSceneAsset(Project& project, const std::string& name,
     const auto outputPath = UniqueDestinationPath(project.rootPath / "Scenes", stem.wstring(), L".tscene");
     if (outputPath.empty()) return Fail(error, "Could not allocate scene filename.");
     newScene = Gameplay::CreateStarterScene();
-    newScene.name = outputPath.stem().u8string();
+    newScene.name = outputPath.stem().string();
     if (!Gameplay::SceneIO::Save(outputPath, newScene, error)) return false;
     const auto rel = std::filesystem::relative(outputPath, project.rootPath);
-    AssetRecord record{ComputeAssetId(rel), AssetType::Scene, rel.generic_u8string(), false};
+    AssetRecord record{ComputeAssetId(rel), AssetType::Scene, rel.generic_string(), false};
     project.assets.push_back(record);
     if (!WriteCatalog(project, error)) {
         project.assets.pop_back();
@@ -755,7 +786,7 @@ bool ProjectManager::SaveSceneAs(Project& project, const std::filesystem::path& 
         const AssetId id = ComputeAssetId(rel);
         auto it = std::find_if(project.assets.begin(), project.assets.end(), [&](const AssetRecord& r) { return r.id == id; });
         if (it == project.assets.end()) {
-            AssetRecord record{id, AssetType::Scene, rel.generic_u8string(), false};
+            AssetRecord record{id, AssetType::Scene, rel.generic_string(), false};
             project.assets.push_back(record);
             WriteCatalog(project, nullptr);
             if (created) *created = record;
@@ -802,7 +833,7 @@ std::vector<RecentProjectEntry> ProjectManager::LoadRecentProjects() {
         RecentProjectEntry entry;
         entry.name = line.substr(0, tab);
         entry.filePath = std::filesystem::u8path(line.substr(tab + 1));
-        const std::string key = entry.filePath.generic_u8string();
+        const std::string key = entry.filePath.generic_string();
         if (key.empty() || !seen.insert(key).second) continue;
         entry.exists = std::filesystem::exists(entry.filePath);
         result.push_back(std::move(entry));
@@ -813,9 +844,9 @@ std::vector<RecentProjectEntry> ProjectManager::LoadRecentProjects() {
 void ProjectManager::RecordRecentProject(const Project& project) {
     if (project.filePath.empty()) return;
     auto entries = LoadRecentProjects();
-    const std::string targetKey = project.filePath.generic_u8string();
+    const std::string targetKey = project.filePath.generic_string();
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RecentProjectEntry& e) {
-        return e.filePath.generic_u8string() == targetKey;
+        return e.filePath.generic_string() == targetKey;
     }), entries.end());
     entries.insert(entries.begin(), RecentProjectEntry{project.name, project.filePath, true});
     SaveRecentProjects(entries);
@@ -823,9 +854,9 @@ void ProjectManager::RecordRecentProject(const Project& project) {
 
 void ProjectManager::RemoveRecentProject(const std::filesystem::path& filePath) {
     auto entries = LoadRecentProjects();
-    const std::string targetKey = filePath.generic_u8string();
+    const std::string targetKey = filePath.generic_string();
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RecentProjectEntry& e) {
-        return e.filePath.generic_u8string() == targetKey;
+        return e.filePath.generic_string() == targetKey;
     }), entries.end());
     SaveRecentProjects(entries);
 }
@@ -861,7 +892,7 @@ void ProjectManager::SaveHubPreferences(const HubPreferences& preferences) {
     std::ofstream output(path, std::ios::trunc);
     output.imbue(std::locale::classic());
     if (!output) return;
-    output << "default_folder=" << preferences.defaultProjectFolder.generic_u8string() << '\n';
+    output << "default_folder=" << preferences.defaultProjectFolder.generic_string() << '\n';
     output << "view_mode=" << preferences.viewMode << '\n';
     output << "sort_mode=" << preferences.sortMode << '\n';
 }

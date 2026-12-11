@@ -99,7 +99,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     state.prefSortMode = state.preferences.sortMode;
     if (!state.preferences.defaultProjectFolder.empty()) {
         std::snprintf(state.defaultFolderBuf, sizeof(state.defaultFolderBuf), "%s",
-            state.preferences.defaultProjectFolder.generic_u8string().c_str());
+            state.preferences.defaultProjectFolder.generic_string().c_str());
     }
     state.recentProjects = Transdersal::ProjectManager::LoadRecentProjects();
 

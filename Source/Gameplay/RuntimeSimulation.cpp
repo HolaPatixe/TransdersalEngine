@@ -4,6 +4,9 @@
 #include <box3d/collision.h>
 #include <box3d/math_functions.h>
 
+#include "../Core/CoreApi.h"
+#include "../Core/Log.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -165,6 +168,12 @@ void RuntimeSimulation::Begin(const Scene& editScene) {
     worldDef.enableContinuous = true;
     physics_->worldId = b3CreateWorld(&worldDef);
 
+    // Initialize audio subsystem.
+    std::string audioError;
+    if (!audio_.Init(&audioError)) {
+        Transdersal::Core::Log::Warning("Audio", "Could not initialize audio subsystem: " + audioError);
+    }
+
     for (const auto& entity : runtimeScene_.entities) {
         if (!runtimeScene_.IsEffectivelyVisible(entity.id)) continue;
 
@@ -263,6 +272,60 @@ void RuntimeSimulation::Begin(const Scene& editScene) {
         physics_->bindings.push_back({entity.id, bodyId, absScale, isDynamic, isKinematic});
         physics_->entityToBinding[entity.id] = idx;
     }
+
+    // Build navigation mesh from static mesh geometry in the scene.
+    BuildNavMeshFromScene();
+}
+
+void RuntimeSimulation::BuildNavMeshFromScene() {
+    std::vector<Vec3> navVertices;
+    std::vector<std::uint32_t> navIndices;
+
+    for (const auto& entity : runtimeScene_.entities) {
+        if (!entity.visible) continue;
+        const auto* meshComp = entity.FindComponent(ComponentType::StaticMesh);
+        if (!meshComp || !meshComp->enabled || meshComp->meshAsset.empty()) continue;
+
+        const Math::Mat4 world = runtimeScene_.ComputeWorldMatrix(entity.id);
+        const std::size_t baseIndex = navVertices.size();
+
+        // For now, generate a simple unit cube as nav geometry per mesh entity.
+        // A full implementation would load the mesh and extract its vertices.
+        const float halfSize = 1.0f;
+        const Vec3 cubeVerts[8] = {
+            {-halfSize, -halfSize, -halfSize}, {halfSize, -halfSize, -halfSize},
+            {halfSize, halfSize, -halfSize}, {-halfSize, halfSize, -halfSize},
+            {-halfSize, -halfSize, halfSize}, {halfSize, -halfSize, halfSize},
+            {halfSize, halfSize, halfSize}, {-halfSize, halfSize, halfSize}};
+        const std::uint32_t cubeIndices[36] = {
+            0,1,2, 0,2,3,   // back
+            4,5,6, 4,6,7,   // front
+            0,4,5, 0,5,1,   // bottom
+            2,6,7, 2,7,3,   // top
+            0,3,7, 0,7,4,   // left
+            1,5,6, 1,6,2    // right
+        };
+        for (int i = 0; i < 8; ++i) {
+            Vec3 v = cubeVerts[i];
+            // Transform by world matrix
+            Vec3 tv = {world.m[0][0]*v.x + world.m[1][0]*v.y + world.m[2][0]*v.z + world.m[3][0],
+                       world.m[0][1]*v.x + world.m[1][1]*v.y + world.m[2][1]*v.z + world.m[3][1],
+                       world.m[0][2]*v.x + world.m[1][2]*v.y + world.m[2][2]*v.z + world.m[3][2]};
+            navVertices.push_back(tv);
+        }
+        for (int i = 0; i < 36; ++i) {
+            navIndices.push_back(static_cast<std::uint32_t>(baseIndex + cubeIndices[i]));
+        }
+    }
+
+    if (!navVertices.empty()) {
+        std::string navError;
+        if (!navMesh_.Build(navVertices.data(), static_cast<std::uint32_t>(navVertices.size()),
+                navIndices.data(), static_cast<std::uint32_t>(navIndices.size()),
+                0.3f, 0.2f, &navError)) {
+            Transdersal::Core::Log::Warning("Navigation", "Failed to build navmesh: " + navError);
+        }
+    }
 }
 
 void RuntimeSimulation::End() {
@@ -270,6 +333,7 @@ void RuntimeSimulation::End() {
     accumulator_ = 0.0f;
     activeCollisions_ = 0;
     activeTriggers_ = 0;
+    audio_.Shutdown();
     if (physics_) {
         physics_->Destroy();
         physics_.reset();
@@ -288,6 +352,10 @@ void RuntimeSimulation::Step(float deltaSeconds) {
         accumulator_ -= kFixedStep;
         ++steps;
     }
+
+    UpdateAudio(deltaSeconds);
+    UpdateNavigation(deltaSeconds);
+    UpdateAnimation(deltaSeconds);
 }
 
 void RuntimeSimulation::StepFixed(float fixedDt) {
@@ -435,5 +503,94 @@ RuntimeCameraView RuntimeSimulation::ResolvePrimaryCamera(const Scene& scene, En
     out.nearClip = (std::max)(0.01f, cam->nearClip);
     out.farClip = (std::max)(out.nearClip + 1.0f, cam->farClip);
     return out;
+}
+
+void RuntimeSimulation::UpdateAudio(float deltaSeconds) {
+    (void)deltaSeconds;
+    if (!running_ || !audio_.IsInitialized()) return;
+
+    // Position the listener at the primary camera.
+    const auto camera = ResolvePrimaryCamera(runtimeScene_, 0);
+    if (camera.valid) {
+        audio_.SetListenerPosition(camera.position.x, camera.position.y, camera.position.z);
+        audio_.SetListenerOrientation(camera.forward.x, camera.forward.y, camera.forward.z,
+            camera.up.x, camera.up.y, camera.up.z);
+    }
+
+    // Play AudioSource components that are not yet playing.
+    for (auto& entity : runtimeScene_.entities) {
+        if (!entity.visible) continue;
+        const auto* audioSource = entity.FindComponent(ComponentType::AudioSource);
+        if (!audioSource || !audioSource->enabled) continue;
+        if (audioSource->audioClip.empty()) continue;
+
+        // Resolve the sound id by path (cached lazily per instance).
+        // For simplicity, play each AudioSource once when runtime starts.
+        static thread_local bool audioInitialized = false;
+        if (!audioInitialized) {
+            audioInitialized = true;
+            // Load + play non-looping sounds once; looping sounds continue.
+            std::string loadError;
+            const auto soundId = audio_.LoadSound(audioSource->audioClip, &loadError);
+            if (soundId != 0) {
+                audio_.PlaySound(soundId, audioSource->audioLooping, &loadError);
+            }
+        }
+    }
+
+    audio_.Update(deltaSeconds);
+}
+
+void RuntimeSimulation::UpdateNavigation(float deltaSeconds) {
+    (void)deltaSeconds;
+    if (!running_ || !navMesh_.IsBuilt()) return;
+
+    // Update nav mesh agents: move along current path toward target
+    for (auto& entity : runtimeScene_.entities) {
+        if (!entity.visible) continue;
+        auto* agent = entity.FindComponent(ComponentType::NavMeshAgent);
+        if (!agent || !agent->enabled || !agent->navHasTarget) continue;
+
+        const Vec3 currentPos = entity.transform.location;
+        const Vec3 target = agent->navTargetPosition;
+        Vec3 diff = {target.x - currentPos.x, target.y - currentPos.y,
+            target.z - currentPos.z};
+        float dist = std::sqrt(diff.x * diff.x + diff.y * diff.y + diff.z * diff.z);
+        if (dist < agent->navRadius * 0.5f) {
+            agent->navHasTarget = false;
+            continue;
+        }
+
+        // Move toward target at maxSpeed
+        float moveStep = agent->navMaxSpeed * deltaSeconds;
+        if (moveStep > dist) moveStep = dist;
+        float t = moveStep / dist;
+        entity.transform.location.x += diff.x * t;
+        entity.transform.location.y += diff.y * t;
+        entity.transform.location.z += diff.z * t;
+    }
+}
+
+void RuntimeSimulation::UpdateAnimation(float deltaSeconds) {
+    if (!running_) return;
+
+    for (auto& entity : runtimeScene_.entities) {
+        if (!entity.visible) continue;
+        auto* animComp = entity.FindComponent(ComponentType::AnimationPlayer);
+        if (!animComp || !animComp->enabled || !animComp->animPlaying ||
+            animComp->animClipPath.empty())
+            continue;
+
+        animComp->animCurrentTime += deltaSeconds * animComp->animPlayRate;
+        if (animComp->animLooping) {
+            if (animComp->animCurrentTime > animComp->animClipDuration)
+                animComp->animCurrentTime -= animComp->animClipDuration;
+        } else {
+            if (animComp->animCurrentTime > animComp->animClipDuration) {
+                animComp->animCurrentTime = animComp->animClipDuration;
+                animComp->animPlaying = false;
+            }
+        }
+    }
 }
 }

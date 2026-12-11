@@ -272,7 +272,7 @@ void MaterialGraphPanel::SyncFromMaterial() {
         return;
     }
 
-    const std::string path = state_->editingMaterialRelPath.generic_u8string();
+    const std::string path = state_->editingMaterialRelPath.generic_string();
     if (path != materialPath_) {
         if (previewInitialized_ && !previewMaterialPath_.empty() && previewMaterialPath_ != path) {
             previewViewport_.ClearMaterialOverride(previewMaterialPath_);
@@ -642,7 +642,7 @@ void MaterialGraphPanel::DrawInterface() {
         }
         ImGui::SameLine(0.0f, 14.0f);
         if (ImGui::Button("Save") && state_->actions.saveMaterial) state_->actions.saveMaterial();
-        const std::string activeMaterialKey = state_->editingMaterialRelPath.generic_u8string();
+        const std::string activeMaterialKey = state_->editingMaterialRelPath.generic_string();
         const bool canUndoMaterial = state_->history.CanUndo(activeMaterialKey);
         const bool canRedoMaterial = state_->history.CanRedo(activeMaterialKey);
         ImGui::SameLine();
@@ -1466,7 +1466,7 @@ bool MaterialGraphPanel::EnsurePreviewViewport() {
             component->meshAsset = previewMeshAsset_;
         }
     }
-    const std::string path = state_->editingMaterialRelPath.generic_u8string();
+    const std::string path = state_->editingMaterialRelPath.generic_string();
     if (path != previewMaterialPath_) {
         previewMaterialPath_ = path;
         previewViewport_.SetMaterialOverride(path, state_->editingMaterial);
@@ -1908,7 +1908,7 @@ void MaterialGraphPanel::ValidateAndCacheShader() {
     compiledHlslPreview_ = generated.hlsl;
     std::string compilerError;
     graphValidated_ = state_->viewport.CompileMaterialGraph(
-        state_->editingMaterialRelPath.generic_u8string(), state_->editingMaterial, &compilerError, &compilePending_);
+        state_->editingMaterialRelPath.generic_string(), state_->editingMaterial, &compilerError, &compilePending_);
     if (!graphValidated_ && !compilePending_) {
         compileError_ = compilerError.empty()
             ? "DirectX 11 could not compile this material graph." : compilerError;
@@ -1929,9 +1929,9 @@ void MaterialGraphPanel::ValidateAndCacheShader() {
 void MaterialGraphPanel::ApplyMaterialPreview() {
     if (!state_ || !state_->hasEditingMaterial || state_->editingMaterialRelPath.empty()) return;
     if (state_->editingMaterial.useGraph && !Assets::ValidateGraph(state_->editingMaterial.graph).valid) return;
-    state_->viewport.SetMaterialOverride(state_->editingMaterialRelPath.generic_u8string(), state_->editingMaterial);
+    state_->viewport.SetMaterialOverride(state_->editingMaterialRelPath.generic_string(), state_->editingMaterial);
     if (previewInitialized_) {
-        previewMaterialPath_ = state_->editingMaterialRelPath.generic_u8string();
+        previewMaterialPath_ = state_->editingMaterialRelPath.generic_string();
         previewViewport_.SetMaterialOverride(previewMaterialPath_, state_->editingMaterial);
     }
 }

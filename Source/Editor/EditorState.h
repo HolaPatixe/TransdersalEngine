@@ -55,6 +55,7 @@ struct EditorActions {
     std::function<void(const std::string&)> openMaterial;
     std::function<bool(const std::string&)> closeMaterial;
     std::function<void(const std::string&)> openScene;
+    std::function<void(const std::string&)> openScript;
     std::function<void()> openProjectSettings;
     std::function<void()> openEditorPreferences;
     std::function<void()> showAbout;
@@ -150,6 +151,8 @@ struct EditorState {
     EntityId renamingEntity = 0;
     std::array<char, 128> renameEntityBuf{};
     bool show_plugin_manager = false;
+    bool pendingProjectSettingsTab = false;
+    bool projectSettingsTabActive = false;
 
     // Viewport & ImGuizmo interaction state
     bool viewportHovered = false;

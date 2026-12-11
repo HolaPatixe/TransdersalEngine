@@ -27,3 +27,7 @@ void DrawOutputLogPanel(EditorState& state);
 void DrawPluginManagerPanel(Plugin::PluginManager& manager, bool* p_open);
 
 } // namespace Transdersal::EditorUI::Panels
+
+namespace Transdersal::EditorUI::ProjectSettings {
+void DrawProjectSettingsPanel(EditorState& state);
+} // namespace Transdersal::EditorUI::ProjectSettings

@@ -87,6 +87,8 @@ void DrawInspectorPanel(EditorState& state) {
         addComp(Gameplay::ComponentType::BoxCollider, "Box Collider");
         addComp(Gameplay::ComponentType::SphereCollider, "Sphere Collider");
         addComp(Gameplay::ComponentType::RigidBody, "Rigid Body (Box3D)");
+        addComp(Gameplay::ComponentType::AudioSource, "Audio Source");
+        addComp(Gameplay::ComponentType::AudioListener, "Audio Listener");
         ImGui::EndPopup();
     }
 
@@ -293,6 +295,38 @@ void DrawInspectorPanel(EditorState& state) {
                 BeginSceneEdit(state); CommitSceneEdit(state, "Edit Restitution");
                 if (ImGui::DragFloat("Linear Damping", &comp.linearDamping, 0.01f, 0.0f, 10.0f, "%.3f")) state.sceneDirty = true;
                 if (ImGui::DragFloat("Angular Damping", &comp.angularDamping, 0.01f, 0.0f, 10.0f, "%.3f")) state.sceneDirty = true;
+            } else if (comp.type == Gameplay::ComponentType::AudioSource) {
+                if (ImGui::Checkbox("Enabled", &comp.enabled)) state.sceneDirty = true;
+                ImGui::SameLine();
+                if (ImGui::Checkbox("Looping", &comp.audioLooping)) state.sceneDirty = true;
+                ImGui::SameLine();
+                if (ImGui::Checkbox("Play", &comp.audioPlaying)) state.sceneDirty = true;
+
+                const char* clipLabel = comp.audioClip.empty() ? "<None>" : comp.audioClip.c_str();
+                if (ImGui::BeginCombo("Audio Clip", clipLabel)) {
+                    if (ImGui::Selectable("<None>", comp.audioClip.empty())) {
+                        const Gameplay::Scene before = state.project.scene;
+                        comp.audioClip.clear();
+                        ImmediateSceneRecord(state, before, "Clear Audio Clip");
+                    }
+                    for (const auto& asset : state.project.assets) {
+                        if (asset.type != AssetType::Audio) continue;
+                        const std::string p = asset.path.generic_string();
+                        const std::string lbl = asset.path.filename().string();
+                        if (ImGui::Selectable(lbl.c_str(), comp.audioClip == p)) {
+                            const Gameplay::Scene before = state.project.scene;
+                            comp.audioClip = p;
+                            ImmediateSceneRecord(state, before, "Assign Audio Clip");
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+
+                if (ImGui::DragFloat("Volume", &comp.audioVolume, 0.01f, 0.0f, 4.0f, "%.2f")) state.sceneDirty = true;
+                if (ImGui::DragFloat("Pitch", &comp.audioPitch, 0.01f, 0.01f, 4.0f, "%.2f")) state.sceneDirty = true;
+            } else if (comp.type == Gameplay::ComponentType::AudioListener) {
+                if (ImGui::Checkbox("Enabled", &comp.enabled)) state.sceneDirty = true;
+                ImGui::TextDisabled("Listener follows the primary camera at runtime.");
             }
 
             ImGui::Spacing();
@@ -521,7 +555,7 @@ void DrawMaterialEditorPanel(EditorState& state) {
             MaterialData instance;
             instance.name = mat.name + "_Instance";
             instance.isMaterialInstance = true;
-            instance.parentMaterial = state.editingMaterialRelPath.generic_u8string();
+            instance.parentMaterial = state.editingMaterialRelPath.generic_string();
             AssetRecord created;
             std::string error;
             if (ProjectManager::CreateMaterialAsset(state.project, instance.name, instance, created, &error)) {
@@ -533,7 +567,7 @@ void DrawMaterialEditorPanel(EditorState& state) {
         }
     }
     if (ImGui::Button("Open Material Graph Editor", ImVec2(-1.0f, 0.0f))) {
-        state.activeMaterialDocument = state.editingMaterialRelPath.generic_u8string();
+        state.activeMaterialDocument = state.editingMaterialRelPath.generic_string();
         state.pendingMaterialDocumentTab = state.activeMaterialDocument;
         state.pendingLevelDocumentTab = false;
         if (state.materialGraphPanel) state.materialGraphPanel->SyncFromMaterial();

@@ -28,9 +28,16 @@
 #include "Project/Project.h"
 #include "Editor/UndoSystem.h"
 #include "Editor/WindowManager.h"
+#include "Scripting/TSL/Lexer.h"
+#include "Scripting/TSL/Parser.h"
+#include "Scripting/TSL/SemanticAnalyzer.h"
+#include "Scripting/TSL/CodeGenerator.h"
+#include "Scripting/Core/ScriptingManager.h"
 
 using namespace Transdersal;
 using namespace Transdersal::Assets;
+using namespace Transdersal::Scripting::TSL;
+using namespace Transdersal::Scripting;
 
 #define CHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -263,7 +270,7 @@ int main() {
     AssetRecord importedMesh{}, importedTex{};
     CHECK(ProjectManager::ImportAsset(proj, objPath, importedMesh, &err), "ImportAsset OBJ failed: " + err);
     CHECK(ProjectManager::ImportAsset(proj, tgaRlePath, importedTex, &err), "ImportAsset TGA failed: " + err);
-    mat.albedoTexture = importedTex.path.generic_u8string();
+    mat.albedoTexture = importedTex.path.generic_string();
     AssetRecord createdMat{};
     CHECK(ProjectManager::CreateMaterialAsset(proj, "TestSteel", mat, createdMat, &err), "CreateMaterialAsset failed: " + err);
 
@@ -274,8 +281,8 @@ int main() {
     rootEnt.transform.rotation = {0.0f, 45.0f, 0.0f};
     Gameplay::Component mComp;
     mComp.type = Gameplay::ComponentType::StaticMesh;
-    mComp.meshAsset = importedMesh.path.generic_u8string();
-    mComp.materialAsset = createdMat.path.generic_u8string();
+    mComp.meshAsset = importedMesh.path.generic_string();
+    mComp.materialAsset = createdMat.path.generic_string();
     CHECK(proj.scene.AddComponent(rootId, mComp), "Add StaticMesh");
     Gameplay::Component bComp;
     bComp.type = Gameplay::ComponentType::BoxCollider;
@@ -405,8 +412,8 @@ int main() {
     const auto* rRb = rRoot->FindComponent(Gameplay::ComponentType::RigidBody);
     const auto* rLight = rChild->FindComponent(Gameplay::ComponentType::Light);
     const auto* rCam = rGrand->FindComponent(Gameplay::ComponentType::Camera);
-    CHECK(rMesh && rMesh->meshAsset == importedMesh.path.generic_u8string() &&
-          rMesh->materialAsset == createdMat.path.generic_u8string(), "StaticMesh asset refs lost");
+    CHECK(rMesh && rMesh->meshAsset == importedMesh.path.generic_string() &&
+          rMesh->materialAsset == createdMat.path.generic_string(), "StaticMesh asset refs lost");
     CHECK(rRb && Near(rRb->mass, 2.5f), "RigidBody mass lost");
     CHECK(rLight && rLight->lightType == Gameplay::LightType::Spot && Near(rLight->spotOuterAngle, 40.0f), "SpotLight params lost");
     CHECK(rCam && Near(rCam->fieldOfView, 72.0f) && rCam->isPrimary, "Camera params lost");
@@ -635,7 +642,7 @@ int main() {
         Gameplay::Component fm;
         fm.type = Gameplay::ComponentType::StaticMesh;
         fm.primitive = Gameplay::PrimitiveType::Cube;
-        fm.materialAsset = createdMat.path.generic_u8string();
+        fm.materialAsset = createdMat.path.generic_string();
         reopened.scene.AddComponent(farBox.id, fm);
 
         auto& pointEnt = reopened.scene.CreateEntity("DiagPointLight");
@@ -1424,6 +1431,140 @@ int main() {
 
         std::cout << "[OK] Material System (.tmat v6 serialization, channels, Material Graph, HLSL generation + compile) passed.\n";
     }
+
+    // ========================================================================
+    // TSL (Transdersal Script Language) Tests
+    // ========================================================================
+    {
+        // ---- Lexer Tests ----
+        {
+            std::string src = R"(
+class "Player" {
+    public exposed {
+        variable health = 100;
+        variable speed = 300.0;
+    }
+    tick {
+        Add(10, 20);
+    }
+}
+)";
+            auto tokens = Tokenize(src, "Test.tsl");
+            CHECK(!tokens.empty(), "Lexer should produce tokens");
+            bool hasClass = false;
+            for (const auto& t : tokens) {
+                if (t.type == TokenType::Class) hasClass = true;
+            }
+            CHECK(hasClass, "Lexer should find 'class' keyword");
+        }
+
+        // ---- Parser Tests ----
+        {
+            std::string src = R"(
+class "Test" {
+    public exposed {
+        variable x = 42;
+    }
+}
+)";
+            auto tokens = Tokenize(src, "Test.tsl");
+            Parser parser(std::move(tokens), "Test.tsl");
+            std::string parseError;
+            auto ast = parser.Parse(&parseError);
+            CHECK(ast != nullptr, "Parser should produce AST");
+            CHECK(parseError.empty(), "Parser should not error: " + parseError);
+        }
+
+        // ---- Semantic Analyzer Tests ----
+        {
+            std::string src = R"(
+class "Test" {
+    public exposed {
+        variable health = 100;
+    }
+    tick {
+        health = health + 1;
+    }
+}
+)";
+            auto tokens = Tokenize(src, "Test.tsl");
+            Parser parser(std::move(tokens), "Test.tsl");
+            auto ast = parser.Parse();
+            CHECK(ast != nullptr, "Parser should produce AST for valid script");
+
+            Diagnostics::DiagnosticCollector collector;
+            SemanticAnalyzer analyzer;
+            CHECK(analyzer.Analyze(ast.get(), collector), "Semantic analyzer should pass for valid script");
+            CHECK(!collector.HasErrors(), "No semantic errors expected");
+        }
+
+        // ---- Code Generator Tests ----
+        {
+            std::string src = R"(
+class "Test" {
+    public exposed {
+        variable x = 42;
+    }
+    tick {
+        Add(10, 20);
+    }
+}
+)";
+            auto tokens = Tokenize(src, "Test.tsl");
+            Parser parser(std::move(tokens), "Test.tsl");
+            auto ast = parser.Parse();
+            CHECK(ast != nullptr, "Parser should produce AST");
+
+            CodeGenerator generator;
+            auto result = generator.Generate(ast.get());
+            CHECK(result.success, "Code generator should succeed: " + result.error);
+            CHECK(!result.luaSource.empty(), "Generated Lua should not be empty");
+        }
+
+        // ---- Runtime Tests ----
+        {
+            ScriptingManager sm;
+            CHECK(sm.Initialize(), "ScriptingManager should initialize");
+
+            // Test loading a simple script
+            std::string scriptPath = "Scripts/TestMaterial.tsl";
+            // Create a temporary script file for testing
+            std::filesystem::path testScriptPath = "Assets/Scripts/TestMaterial.tsl";
+            std::filesystem::create_directories(testScriptPath.parent_path());
+            std::ofstream scriptFile(testScriptPath);
+            scriptFile << R"(
+class "TestMaterial" {
+    public exposed {
+        variable intensity = 1.0;
+    }
+    tick {
+        Add(1.0, 2.0);
+    }
+}
+)";
+            scriptFile.close();
+
+            bool loadOk = sm.LoadScript(testScriptPath);
+            CHECK(loadOk, "Script should load successfully");
+
+            int instanceId = sm.CreateInstance(testScriptPath, "TestMaterial");
+            CHECK(instanceId != 0, "Script instance should be created");
+
+            ScriptInstance* inst = sm.GetInstance(instanceId);
+            CHECK(inst != nullptr, "Instance should be retrievable");
+            CHECK(inst->isInitialized, "Instance should be initialized");
+
+            sm.TickAll(0.016f);
+            CHECK(!inst->isDestroyed, "Instance should not be destroyed after tick");
+
+            sm.DestroyInstance(instanceId);
+            CHECK(inst->isDestroyed, "Instance should be destroyed");
+
+            sm.Shutdown();
+        }
+    }
+
+    std::cout << "[OK] Transdersal Script Language (TSL) tests passed.\n";
 
     std::cout << "=== ALL VERIFICATION TESTS PASSED ===\n";
     return 0;

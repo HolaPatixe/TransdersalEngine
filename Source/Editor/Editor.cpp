@@ -406,7 +406,7 @@ void DrawMainMenuAndToolbar(EditorState& state, float width, float& outTopOffset
         }
 
         if (ImGui::BeginMenu("Edit")) {
-            const std::string materialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_u8string() : std::string{};
+            const std::string materialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_string() : std::string{};
             if (ImGui::MenuItem("Undo", "Ctrl+Z", false, state.history.CanUndo(materialKey))) { if (state.actions.undo) state.actions.undo(); }
             if (ImGui::MenuItem("Redo", "Ctrl+Y", false, state.history.CanRedo(materialKey))) { if (state.actions.redo) state.actions.redo(); }
             ImGui::Separator();
@@ -546,7 +546,7 @@ void DrawMainMenuAndToolbar(EditorState& state, float width, float& outTopOffset
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
-        const std::string materialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_u8string() : std::string{};
+        const std::string materialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_string() : std::string{};
         const bool canUndoMaterial = state.history.CanUndo(materialKey);
         const bool canRedoMaterial = state.history.CanRedo(materialKey);
         if (!canUndoMaterial) ImGui::BeginDisabled();
@@ -610,7 +610,7 @@ void DrawMainMenuAndToolbar(EditorState& state, float width, float& outTopOffset
     ImGui::TextDisabled("|");
     ImGui::SameLine();
 
-    const std::string historyMaterialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_u8string() : std::string{};
+    const std::string historyMaterialKey = state.hasEditingMaterial ? state.editingMaterialRelPath.generic_string() : std::string{};
     const bool canUndo = state.history.CanUndo(historyMaterialKey);
     const bool canRedo = state.history.CanRedo(historyMaterialKey);
     if (!canUndo) ImGui::BeginDisabled();
@@ -796,8 +796,10 @@ void DrawWorkspaceDocumentTabs(EditorState& state, int x, int y, int width, floa
         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     const bool selectLevel = state.pendingLevelDocumentTab;
+    const bool selectProjectSettings = state.pendingProjectSettingsTab;
     const std::string selectMaterial = state.pendingMaterialDocumentTab;
     state.pendingLevelDocumentTab = false;
+    state.pendingProjectSettingsTab = false;
     state.pendingMaterialDocumentTab.clear();
 
     std::string closeRequest;
@@ -807,10 +809,17 @@ void DrawWorkspaceDocumentTabs(EditorState& state, int x, int y, int width, floa
                 state.activeMaterialDocument.clear();
                 if (state.materialGraphPanel) state.materialGraphPanel->SyncFromMaterial();
             }
+            state.projectSettingsTabActive = false;
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("PROJECT SETTINGS", nullptr,
+                selectProjectSettings ? ImGuiTabItemFlags_SetSelected : 0)) {
+            state.activeMaterialDocument.clear();
+            state.projectSettingsTabActive = true;
             ImGui::EndTabItem();
         }
         for (auto& document : state.openMaterialDocuments) {
-            const std::string path = document.relativePath.generic_u8string();
+            const std::string path = document.relativePath.generic_string();
             const std::string label = document.relativePath.filename().string() +
                 (document.dirty ? " *" : "") + "##" + path;
             const bool active = state.activeMaterialDocument == path;
@@ -832,7 +841,7 @@ void DrawWorkspaceDocumentTabs(EditorState& state, int x, int y, int width, floa
         if (state.activeMaterialDocument == closeRequest) {
             state.activeMaterialDocument.clear();
             if (!state.openMaterialDocuments.empty()) {
-                const std::string next = state.openMaterialDocuments.back().relativePath.generic_u8string();
+                const std::string next = state.openMaterialDocuments.back().relativePath.generic_string();
                 state.activeMaterialDocument = next;
                 state.pendingMaterialDocumentTab = next;
             } else {
@@ -854,7 +863,7 @@ void DrawWorkspace(EditorState& state, int x, int y, int width, int height) {
     if (!state.activeMaterialDocument.empty()) {
         const bool stillOpen = std::any_of(state.openMaterialDocuments.begin(), state.openMaterialDocuments.end(),
             [&](const OpenMaterialDocument& document) {
-                return document.relativePath.generic_u8string() == state.activeMaterialDocument;
+                return document.relativePath.generic_string() == state.activeMaterialDocument;
             });
         if (!stillOpen) {
             state.activeMaterialDocument.clear();
@@ -863,6 +872,12 @@ void DrawWorkspace(EditorState& state, int x, int y, int width, int height) {
             DrawMaterialDocument(state, x, contentY, width, contentH);
             return;
         }
+    }
+
+    // PROJECT SETTINGS tab replaces the whole workspace area.
+    if (state.projectSettingsTabActive) {
+        ProjectSettings::DrawProjectSettingsPanel(state);
+        return;
     }
 
     const RECT ws{x, contentY, x + (std::max)(200, width), contentY + (std::max)(140, contentH)};
@@ -1142,11 +1157,14 @@ private:
         a.closeMaterial = [this](const std::string& rel) { return CloseMaterialDocument(rel); };
         a.openScene = [this](const std::string& rel) { SwitchScene(rel); };
         a.openProjectSettings = [this]() {
-            if (state_.IsProjectOpen() && Dialogs::ShowProjectSettingsDialog(state_.window, state_.project)) {
-                std::string err;
-                if (ProjectManager::SaveManifest(state_.project, &err)) SetStatus(L"Project settings saved.", false);
-                else SetStatus(ToWide(err), true);
+            if (state_.IsProjectOpen()) {
+                state_.pendingProjectSettingsTab = true;
+            } else {
+                state_.PushToast(L"Open a project before editing settings.", 2);
             }
+        };
+        a.openScript = [this](const std::string& rel) {
+            state_.PushToast(L"Opening script: " + ToWide(rel), 0);
         };
         a.openEditorPreferences = [this]() {
             auto ro = state_.viewport.RenderOptions();
@@ -1296,6 +1314,9 @@ private:
         if (state_.show_plugin_manager) {
             Panels::DrawPluginManagerPanel(state_.pluginManager, &state_.show_plugin_manager);
         }
+
+        // Project Settings panel is rendered as a document tab via
+        // DrawWorkspaceDocumentTabs / DrawWorkspace, not as a standalone window.
 
         const bool vsync = state_.viewport.RenderOptions().renderer.vsync;
         state_.host.EndFrame(vsync);
@@ -1460,6 +1481,72 @@ private:
         state_.viewport.SetRenderOptions(opts);
     }
 
+    // Wire Project Settings onChanged callbacks to live engine subsystems.
+    // Called after a project is opened or created, once settings are registered.
+    void WireProjectSettingsCallbacks() {
+        auto* reg = &Transdersal::ProjectSettings::GetGlobalSettingsRegistry();
+        auto& mgr = state_.project.settings;
+
+        std::function<void()> applyGraphics;
+        applyGraphics = [&]() {
+            auto opts = state_.viewport.RenderOptions();
+            auto gv = [&](const std::string& id) -> Transdersal::ProjectSettings::SettingValue {
+                Transdersal::ProjectSettings::SettingValue v;
+                mgr.Get(id, v);
+                return v;
+            };
+            std::string preset = gv("rendering.preset").asString();
+            if (preset == "Low") state_.viewport.ApplyPreset(Graphics::QualityPreset::Low);
+            else if (preset == "Medium") state_.viewport.ApplyPreset(Graphics::QualityPreset::Medium);
+            else if (preset == "Ultra") state_.viewport.ApplyPreset(Graphics::QualityPreset::Ultra);
+            else state_.viewport.ApplyPreset(Graphics::QualityPreset::High);
+            opts.shadows.enabled = gv("rendering.shadows_enabled").asBool();
+            opts.shadows.resolution = gv("rendering.shadow_resolution").asInt();
+            opts.shadows.cascadeCount = gv("rendering.cascade_count").asInt();
+            opts.shadows.shadowDistance = gv("rendering.shadow_distance").asFloat();
+            opts.ao.enabled = gv("rendering.ao_enabled").asBool();
+            opts.ao.radius = gv("rendering.ao_radius").asFloat();
+            opts.ao.intensity = gv("rendering.ao_intensity").asFloat();
+            opts.post.enabled = gv("rendering.post_enabled").asBool();
+            opts.post.bloomEnabled = gv("rendering.bloom_enabled").asBool();
+            opts.post.autoExposure = gv("rendering.auto_exposure").asBool();
+            opts.renderer.renderScale = gv("rendering.render_scale").asFloat();
+            opts.renderer.vsync = gv("rendering.vsync").asBool();
+            state_.viewport.SetRenderOptions(opts);
+        };
+
+        auto regCB = [&](const std::string& id) {
+            if (auto* desc = reg->Find(id)) {
+                desc->onChanged = [applyGraphics](const Transdersal::ProjectSettings::SettingValue& val) {
+                    (void)val; // value already applied to mgr.currentValue by Set()
+                    applyGraphics();
+                };
+            }
+        };
+
+        // Rendering callbacks
+        for (const auto& id : {
+                "rendering.preset", "rendering.vsync",
+                "rendering.shadows_enabled", "rendering.shadow_resolution",
+                "rendering.cascade_count", "rendering.shadow_distance",
+                "rendering.ao_enabled", "rendering.ao_radius",
+                "rendering.ao_intensity", "rendering.post_enabled",
+                "rendering.bloom_enabled", "rendering.auto_exposure",
+                "rendering.render_scale"}) {
+            regCB(id);
+        }
+
+        // Physics gravity
+        if (auto* desc = reg->Find("physics.gravity")) {
+            desc->onChanged = [&](const Transdersal::ProjectSettings::SettingValue& val) {
+                state_.simulation.SetGravity(val.asFloat());
+            };
+        }
+
+        // Apply initial values from settings to subsystems
+        applyGraphics();
+    }
+
     bool OpenProject(const std::filesystem::path& manifest) {
         if (!ConfirmSaveIfDirty()) return false;
         Project loaded;
@@ -1483,6 +1570,7 @@ private:
         state_.viewport.SetProjectRoot(state_.project.rootPath);
         state_.viewport.InvalidateAssetCaches();
         ApplyProjectGraphics();
+        WireProjectSettingsCallbacks();
         UpdateWindowTitle();
         SetStatus(L"Opened project: " + ToWide(state_.project.name), false);
         return true;
@@ -1510,6 +1598,7 @@ private:
         state_.viewport.SetProjectRoot(state_.project.rootPath);
         state_.viewport.InvalidateAssetCaches();
         ApplyProjectGraphics();
+        WireProjectSettingsCallbacks();
         UpdateWindowTitle();
         SetStatus(L"Created project: " + ToWide(state_.project.name), false);
         return true;
@@ -1619,7 +1708,7 @@ private:
         EditorUI::UndoKind kind{};
         EntityId sel = state_.selectedEntity;
         if (state_.history.UndoAny(state_.project.scene, sel, state_.editingMaterial, kind,
-            state_.editingMaterialRelPath.generic_u8string())) {
+            state_.editingMaterialRelPath.generic_string())) {
             if (kind == UndoKind::Scene) {
                 state_.selectedEntity = sel;
                 state_.sceneDirty = true;
@@ -1638,7 +1727,7 @@ private:
         EditorUI::UndoKind kind{};
         EntityId sel = state_.selectedEntity;
         if (state_.history.RedoAny(state_.project.scene, sel, state_.editingMaterial, kind,
-            state_.editingMaterialRelPath.generic_u8string())) {
+            state_.editingMaterialRelPath.generic_string())) {
             if (kind == UndoKind::Scene) {
                 state_.selectedEntity = sel;
                 state_.sceneDirty = true;
@@ -1920,7 +2009,7 @@ private:
     void OpenMaterialForEdit(const std::string& relPath) {
         const std::filesystem::path requested = std::filesystem::u8path(relPath).lexically_normal();
         if (state_.hasEditingMaterial && requested == state_.editingMaterialRelPath.lexically_normal()) {
-            state_.activeMaterialDocument = requested.generic_u8string();
+            state_.activeMaterialDocument = requested.generic_string();
             state_.pendingMaterialDocumentTab = state_.activeMaterialDocument;
             state_.pendingLevelDocumentTab = false;
             if (state_.materialGraphPanel) state_.materialGraphPanel->SyncFromMaterial();
@@ -1945,8 +2034,8 @@ private:
         state_.editingMaterialRelPath = found->relativePath;
         state_.hasEditingMaterial = true;
         state_.materialDirty = found->dirty;
-        state_.history.SetMaterialDocumentKey(requested.generic_u8string());
-        state_.activeMaterialDocument = requested.generic_u8string();
+        state_.history.SetMaterialDocumentKey(requested.generic_string());
+        state_.activeMaterialDocument = requested.generic_string();
         state_.pendingMaterialDocumentTab = state_.activeMaterialDocument;
         state_.pendingLevelDocumentTab = false;
         if (state_.materialGraphPanel) state_.materialGraphPanel->SyncFromMaterial();
@@ -1977,10 +2066,10 @@ private:
         }
         // Drop the editor's in-memory material override so a discarded
         // document cannot keep rendering unsaved data after it is closed.
-        state_.viewport.ClearMaterialOverride(requested.generic_u8string());
-        state_.history.ForgetMaterialDocument(requested.generic_u8string());
+        state_.viewport.ClearMaterialOverride(requested.generic_string());
+        state_.history.ForgetMaterialDocument(requested.generic_string());
         state_.openMaterialDocuments.erase(found);
-        if (state_.activeMaterialDocument == requested.generic_u8string()) {
+        if (state_.activeMaterialDocument == requested.generic_string()) {
             state_.activeMaterialDocument.clear();
             state_.pendingLevelDocumentTab = !state_.openMaterialDocuments.empty();
         }
@@ -1990,7 +2079,7 @@ private:
             state_.editingMaterialRelPath.clear();
             state_.history.SetMaterialDocumentKey({});
             if (!state_.openMaterialDocuments.empty()) {
-                OpenMaterialForEdit(state_.openMaterialDocuments.back().relativePath.generic_u8string());
+                OpenMaterialForEdit(state_.openMaterialDocuments.back().relativePath.generic_string());
             } else if (state_.materialGraphPanel) {
                 state_.materialGraphPanel->SyncFromMaterial();
             }
@@ -2003,7 +2092,7 @@ private:
         std::string err;
         if (ProjectManager::SwitchScene(state_.project, relPath, &err)) {
             state_.history.ClearSceneHistory();
-            if (state_.hasEditingMaterial) state_.history.SetMaterialDocumentKey(state_.editingMaterialRelPath.generic_u8string());
+            if (state_.hasEditingMaterial) state_.history.SetMaterialDocumentKey(state_.editingMaterialRelPath.generic_string());
             state_.sceneDirty = false;
             state_.selectedEntity = state_.project.scene.entities.empty() ? 0 : state_.project.scene.entities.front().id;
             UpdateWindowTitle();

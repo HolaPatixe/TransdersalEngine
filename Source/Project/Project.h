@@ -5,6 +5,7 @@
 #include "../Core/ModuleApi.h"
 #include "../Core/Types.h"
 #include "../Gameplay/Scene.h"
+#include "../Project/Settings/ProjectSettingsCore.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -75,6 +76,7 @@ struct Project {
     std::string shadowQuality = "High";
     float defaultGravity = -9.81f;
     ProjectGraphicsConfig graphics;
+    ProjectSettings::ProjectSettingsManager settings;
     std::vector<AssetRecord> assets;
     Gameplay::Scene scene;
 };

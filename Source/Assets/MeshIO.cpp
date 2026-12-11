@@ -357,7 +357,7 @@ bool MeshIO::ReadModel(const std::filesystem::path& path, MeshData& mesh, std::s
     }
 
     Assimp::Importer importer;
-    const aiScene* scene = importer.ReadFile(path.u8string(),
+    const aiScene* scene = importer.ReadFile(reinterpret_cast<const char*>(path.u8string().c_str()),
         aiProcess_Triangulate | aiProcess_JoinIdenticalVertices | aiProcess_GenSmoothNormals |
         aiProcess_ImproveCacheLocality | aiProcess_SortByPType | aiProcess_ValidateDataStructure |
         aiProcess_FlipUVs);

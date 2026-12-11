@@ -412,7 +412,7 @@ bool MaterialIO::Load(const std::filesystem::path& path, MaterialData& material,
 namespace {
 bool LoadMaterialResolved(const std::filesystem::path& root, const std::filesystem::path& relativePath,
     MaterialData& material, std::string* error, std::unordered_set<std::string>& visiting) {
-    const std::string key = relativePath.lexically_normal().generic_u8string();
+    const std::string key = std::string(reinterpret_cast<const char*>(relativePath.lexically_normal().generic_u8string().c_str()));
     if (!visiting.insert(key).second) return Fail(error, "Material instance cycle detected at '" + key + "'.");
 
     MaterialData raw;

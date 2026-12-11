@@ -2,6 +2,9 @@
 
 #include "Scene.h"
 #include "../Core/ModuleApi.h"
+#include "../Audio/AudioSubsystem.h"
+#include "../AI/NavMesh.h"
+#include "../Animation/AnimationPlayer.h"
 #include <memory>
 
 namespace Transdersal::Gameplay {
@@ -59,10 +62,22 @@ public:
     RuntimeRaycastHit Raycast(const Vec3& origin, const Vec3& direction, float maxDistance) const;
     PhysicsStats GetPhysicsStats() const noexcept;
 
+    // Navigation (recastnavigation) access for the runtime simulation.
+    AI::NavMesh& NavSystem() noexcept { return navMesh_; }
+    const AI::NavMesh& NavSystem() const noexcept { return navMesh_; }
+
+    // Animation (ozz-animation) access for the runtime simulation.
+    Animation::AnimationPlayer& AnimationSystem() noexcept { return animPlayer_; }
+    const Animation::AnimationPlayer& AnimationSystem() const noexcept { return animPlayer_; }
+
     static RuntimeCameraView ResolvePrimaryCamera(const Scene& scene, EntityId preferredEntity = 0);
 
 private:
     void StepFixed(float fixedDt);
+    void UpdateAudio(float deltaSeconds);
+    void UpdateNavigation(float deltaSeconds);
+    void UpdateAnimation(float deltaSeconds);
+    void BuildNavMeshFromScene();
 
     struct PhysicsImpl;
 
@@ -73,5 +88,8 @@ private:
     std::size_t activeTriggers_ = 0;
     Scene runtimeScene_;
     std::unique_ptr<PhysicsImpl> physics_;
+    Audio::AudioSubsystem audio_;
+    AI::NavMesh navMesh_;
+    Animation::AnimationPlayer animPlayer_;
 };
 }

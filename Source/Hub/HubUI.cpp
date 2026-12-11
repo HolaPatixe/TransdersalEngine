@@ -237,7 +237,7 @@ std::vector<ProjectFilter> BuildProjectList(const HubState& state) {
         const bool exists = std::filesystem::exists(entry.filePath, ec);
         if (state.showMissingOnly && exists) continue;
         if (!needle.empty()) {
-            std::string haystack = entry.name + " " + entry.filePath.generic_u8string();
+            std::string haystack = entry.name + " " + entry.filePath.generic_string();
             std::transform(haystack.begin(), haystack.end(), haystack.begin(),
                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (haystack.find(needle) == std::string::npos) continue;
@@ -250,7 +250,7 @@ std::vector<ProjectFilter> BuildProjectList(const HubState& state) {
         });
     } else if (state.sortMode == 1) {
         std::stable_sort(items.begin(), items.end(), [](const ProjectFilter& a, const ProjectFilter& b) {
-            return a.entry->filePath.generic_u8string() < b.entry->filePath.generic_u8string();
+            return a.entry->filePath.generic_string() < b.entry->filePath.generic_string();
         });
     }
     return items;
@@ -259,7 +259,7 @@ std::vector<ProjectFilter> BuildProjectList(const HubState& state) {
 void RemoveFromRecent(HubState& state, const RecentProjectEntry& entry) {
     ProjectManager::RemoveRecentProject(entry.filePath);
     state.recentProjects = ProjectManager::LoadRecentProjects();
-    if (state.selectedPath == entry.filePath.generic_u8string()) state.selectedPath.clear();
+    if (state.selectedPath == entry.filePath.generic_string()) state.selectedPath.clear();
     state.status = L"Removed from recent projects. Files were not deleted.";
     state.statusIsError = false;
 }
@@ -286,7 +286,7 @@ const wchar_t* TemplateDesc(ProjectTemplate t) {
 
 void DrawProjectCard(HubState& state, const ProjectFilter& item, float cardW, float cardH, float scale) {
     const auto& entry = *item.entry;
-    const std::string key = entry.filePath.generic_u8string();
+    const std::string key = entry.filePath.generic_string();
     ImGui::PushID(key.c_str());
     ImGui::PushStyleColor(ImGuiCol_ChildBg, TransdersalColors::kPanelBg);
     ImGui::BeginChild("card", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
@@ -298,7 +298,7 @@ void DrawProjectCard(HubState& state, const ProjectFilter& item, float cardW, fl
     ImGui::EndGroup();
 
     ImGui::Spacing();
-    const std::string pathText = entry.filePath.generic_u8string();
+    const std::string pathText = entry.filePath.generic_string();
     ImGui::TextColored(TransdersalColors::kTextSub, "%.*s", static_cast<int>(cardW / (7.0f * scale)), pathText.c_str());
     ImGui::TextColored(TransdersalColors::kTextMuted, "Modified %s",
         FormatFileTime(std::filesystem::last_write_time(entry.filePath)).c_str());
@@ -334,7 +334,7 @@ void DrawProjectCard(HubState& state, const ProjectFilter& item, float cardW, fl
 
 void DrawProjectRow(HubState& state, const ProjectFilter& item, float scale) {
     const auto& entry = *item.entry;
-    const std::string key = entry.filePath.generic_u8string();
+    const std::string key = entry.filePath.generic_string();
     ImGui::PushID(key.c_str());
     if (ImGui::Selectable("##row", state.selectedPath == key, ImGuiSelectableFlags_None,
         ImVec2(0.0f, 30.0f * scale))) {
@@ -343,7 +343,7 @@ void DrawProjectRow(HubState& state, const ProjectFilter& item, float scale) {
     ImGui::SameLine(8.0f * scale);
     ImGui::TextUnformatted(entry.name.c_str());
     ImGui::SameLine(260.0f * scale);
-    ImGui::TextColored(TransdersalColors::kTextSub, "%s", entry.filePath.generic_u8string().c_str());
+    ImGui::TextColored(TransdersalColors::kTextSub, "%s", entry.filePath.generic_string().c_str());
     ImGui::SameLine(ImGui::GetWindowWidth() - 240.0f * scale);
     ImGui::TextColored(item.exists ? TransdersalColors::kPlayGreen : TransdersalColors::kError,
         item.exists ? "READY" : "MISSING");
@@ -373,7 +373,7 @@ void DrawProjectDetails(HubState& state, const std::vector<ProjectFilter>& items
     ImGui::Separator();
     const ProjectFilter* selected = nullptr;
     for (const auto& item : items) {
-        if (item.entry->filePath.generic_u8string() == state.selectedPath) selected = &item;
+        if (item.entry->filePath.generic_string() == state.selectedPath) selected = &item;
     }
     if (!selected) {
         ImGui::TextDisabled("Select a project to see its details.");
@@ -383,8 +383,8 @@ void DrawProjectDetails(HubState& state, const std::vector<ProjectFilter>& items
     }
     const auto& entry = *selected->entry;
     ImGui::TextUnformatted(entry.name.c_str());
-    ImGui::Text("Manifest: %s", entry.filePath.generic_u8string().c_str());
-    ImGui::Text("Folder:   %s", entry.filePath.parent_path().generic_u8string().c_str());
+    ImGui::Text("Manifest: %s", entry.filePath.generic_string().c_str());
+    ImGui::Text("Folder:   %s", entry.filePath.parent_path().generic_string().c_str());
     ImGui::Text("Modified: %s", FormatFileTime(std::filesystem::last_write_time(entry.filePath)).c_str());
     ImGui::Text("State:    %s", selected->exists ? "available" : "missing on disk");
     if (selected->exists) {
@@ -413,10 +413,10 @@ void DrawHome(HubState& state, float scale, float contentW, float contentH) {
         std::snprintf(state.nameBuf, sizeof(state.nameBuf), "MyTransdersalGame");
         if (!state.preferences.defaultProjectFolder.empty()) {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                state.preferences.defaultProjectFolder.generic_u8string().c_str());
+                state.preferences.defaultProjectFolder.generic_string().c_str());
         } else {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                (std::filesystem::current_path() / "Projects").generic_u8string().c_str());
+                (std::filesystem::current_path() / "Projects").generic_string().c_str());
         }
     }
     ImGui::SameLine();
@@ -476,10 +476,10 @@ void DrawProjects(HubState& state, float scale, float contentW, float contentH) 
         std::snprintf(state.nameBuf, sizeof(state.nameBuf), "MyTransdersalGame");
         if (!state.preferences.defaultProjectFolder.empty()) {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                state.preferences.defaultProjectFolder.generic_u8string().c_str());
+                state.preferences.defaultProjectFolder.generic_string().c_str());
         } else {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                (std::filesystem::current_path() / "Projects").generic_u8string().c_str());
+                (std::filesystem::current_path() / "Projects").generic_string().c_str());
         }
     }
 
@@ -533,10 +533,10 @@ void DrawTemplates(HubState& state, float scale) {
             std::snprintf(state.nameBuf, sizeof(state.nameBuf), "MyTransdersalGame");
             if (!state.preferences.defaultProjectFolder.empty()) {
                 std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                    state.preferences.defaultProjectFolder.generic_u8string().c_str());
+                    state.preferences.defaultProjectFolder.generic_string().c_str());
             } else {
                 std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                    (std::filesystem::current_path() / "Projects").generic_u8string().c_str());
+                    (std::filesystem::current_path() / "Projects").generic_string().c_str());
             }
         }
         ImGui::EndChild();
@@ -612,7 +612,7 @@ void DrawPreferences(HubState& state, float scale) {
     ImGui::Spacing();
     ImGui::SeparatorText("ENGINE");
     if (!state.preferences.defaultProjectFolder.empty()) {
-        ImGui::Text("Saved folder: %s", state.preferences.defaultProjectFolder.generic_u8string().c_str());
+        ImGui::Text("Saved folder: %s", state.preferences.defaultProjectFolder.generic_string().c_str());
     } else {
         ImGui::TextDisabled("No saved folder yet.");
     }
@@ -638,7 +638,7 @@ void DrawAbout(HubState& state, float scale) {
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH);
     if (len > 0 && len < MAX_PATH) {
         std::filesystem::path localAppData = std::filesystem::path(buffer) / L"TransdersalEngine";
-        ImGui::Text("Folder: %s", localAppData.generic_u8string().c_str());
+        ImGui::Text("Folder: %s", localAppData.generic_string().c_str());
     }
 }
 
@@ -706,7 +706,7 @@ void DrawWizard(HubState& state, float scale, ImGuiContext*) {
             ImGui::Text("Name:      %s", projectName.c_str());
             ImGui::Text("Location:  %s", state.folderBuf);
             ImGui::Text("Template:  %s", ToUtf8(TemplateName(static_cast<ProjectTemplate>(state.templateIndex))).c_str());
-            ImGui::Text("Final path:%s", finalPath.generic_u8string().c_str());
+            ImGui::Text("Final path:%s", finalPath.generic_string().c_str());
             if (folderExists) {
                 ImGui::TextColored(TransdersalColors::kError, "A folder already exists at this path.");
             }
@@ -827,10 +827,10 @@ std::optional<std::filesystem::path> DrawHub(ID3D11ShaderResourceView* engineIco
         std::snprintf(state.nameBuf, sizeof(state.nameBuf), "MyTransdersalGame");
         if (!state.preferences.defaultProjectFolder.empty()) {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                state.preferences.defaultProjectFolder.generic_u8string().c_str());
+                state.preferences.defaultProjectFolder.generic_string().c_str());
         } else {
             std::snprintf(state.folderBuf, sizeof(state.folderBuf), "%s",
-                (std::filesystem::current_path() / "Projects").generic_u8string().c_str());
+                (std::filesystem::current_path() / "Projects").generic_string().c_str());
         }
     }
     ImGui::SameLine();

@@ -77,7 +77,7 @@ std::vector<ProjectFilter> BuildProjectList(const EditorState& state) {
         const bool exists = std::filesystem::exists(entry.filePath, ec);
         if (state.hubShowMissingOnly && exists) continue;
         if (!needle.empty()) {
-            std::string haystack = entry.name + " " + entry.filePath.generic_u8string();
+            std::string haystack = entry.name + " " + entry.filePath.generic_string();
             std::transform(haystack.begin(), haystack.end(), haystack.begin(),
                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (haystack.find(needle) == std::string::npos) continue;
@@ -90,7 +90,7 @@ std::vector<ProjectFilter> BuildProjectList(const EditorState& state) {
         });
     } else if (state.hubSortMode == 1) {
         std::stable_sort(items.begin(), items.end(), [](const ProjectFilter& a, const ProjectFilter& b) {
-            return a.entry->filePath.generic_u8string() < b.entry->filePath.generic_u8string();
+            return a.entry->filePath.generic_string() < b.entry->filePath.generic_string();
         });
     }
     return items;
@@ -108,14 +108,14 @@ void OpenProject(EditorState& state, const RecentProjectEntry& entry, bool exist
 void RemoveFromRecent(EditorState& state, const RecentProjectEntry& entry) {
     ProjectManager::RemoveRecentProject(entry.filePath);
     state.recentProjects = ProjectManager::LoadRecentProjects();
-    if (state.hubSelectedPath == entry.filePath.generic_u8string()) state.hubSelectedPath.clear();
+    if (state.hubSelectedPath == entry.filePath.generic_string()) state.hubSelectedPath.clear();
     state.status = L"Removed from recent projects. Files were not deleted.";
     state.statusIsError = false;
 }
 
 void DrawProjectCard(EditorState& state, const ProjectFilter& item, float cardW, float cardH, float scale) {
     const auto& entry = *item.entry;
-    const std::string key = entry.filePath.generic_u8string();
+    const std::string key = entry.filePath.generic_string();
     ImGui::PushID(key.c_str());
     ImGui::PushStyleColor(ImGuiCol_ChildBg, TransdersalColors::kPanelBg);
     ImGui::BeginChild("card", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
@@ -134,7 +134,7 @@ void DrawProjectCard(EditorState& state, const ProjectFilter& item, float cardW,
     ImGui::EndGroup();
 
     ImGui::Spacing();
-    const std::string pathText = entry.filePath.generic_u8string();
+    const std::string pathText = entry.filePath.generic_string();
     ImGui::TextColored(TransdersalColors::kTextSub, "%.*s", static_cast<int>(cardW / (7.0f * scale)), pathText.c_str());
     ImGui::TextColored(TransdersalColors::kTextMuted, "Modified %s",
         ProjectModifiedLabel(entry.filePath).c_str());
@@ -166,7 +166,7 @@ void DrawProjectCard(EditorState& state, const ProjectFilter& item, float cardW,
 
 void DrawProjectRow(EditorState& state, const ProjectFilter& item, float scale) {
     const auto& entry = *item.entry;
-    const std::string key = entry.filePath.generic_u8string();
+    const std::string key = entry.filePath.generic_string();
     ImGui::PushID(key.c_str());
     if (ImGui::Selectable("##row", state.hubSelectedPath == key, ImGuiSelectableFlags_None,
         ImVec2(0.0f, 30.0f * scale))) {
@@ -175,7 +175,7 @@ void DrawProjectRow(EditorState& state, const ProjectFilter& item, float scale) 
     ImGui::SameLine(8.0f * scale);
     ImGui::TextUnformatted(entry.name.c_str());
     ImGui::SameLine(260.0f * scale);
-    ImGui::TextColored(TransdersalColors::kTextSub, "%s", entry.filePath.generic_u8string().c_str());
+    ImGui::TextColored(TransdersalColors::kTextSub, "%s", entry.filePath.generic_string().c_str());
     ImGui::SameLine(ImGui::GetWindowWidth() - 240.0f * scale);
     ImGui::TextColored(item.exists ? TransdersalColors::kPlayGreen : TransdersalColors::kError,
         item.exists ? "READY" : "MISSING");
@@ -205,7 +205,7 @@ void DrawProjectDetails(EditorState& state, const std::vector<ProjectFilter>& it
     ImGui::Separator();
     const ProjectFilter* selected = nullptr;
     for (const auto& item : items) {
-        if (item.entry->filePath.generic_u8string() == state.hubSelectedPath) selected = &item;
+        if (item.entry->filePath.generic_string() == state.hubSelectedPath) selected = &item;
     }
     if (!selected) {
         ImGui::TextDisabled("Select a project to see its details.");
@@ -217,8 +217,8 @@ void DrawProjectDetails(EditorState& state, const std::vector<ProjectFilter>& it
     if (state.host.Fonts().bold) ImGui::PushFont(state.host.Fonts().bold);
     ImGui::TextUnformatted(entry.name.c_str());
     if (state.host.Fonts().bold) ImGui::PopFont();
-    ImGui::Text("Manifest: %s", entry.filePath.generic_u8string().c_str());
-    ImGui::Text("Folder:   %s", entry.filePath.parent_path().generic_u8string().c_str());
+    ImGui::Text("Manifest: %s", entry.filePath.generic_string().c_str());
+    ImGui::Text("Folder:   %s", entry.filePath.parent_path().generic_string().c_str());
     ImGui::Text("Modified: %s", ProjectModifiedLabel(entry.filePath).c_str());
     ImGui::Text("State:    %s", selected->exists ? "available" : "missing on disk");
     if (selected->exists) {
@@ -269,7 +269,7 @@ void DrawCreateModal(EditorState& state, float scale) {
 
         ImGui::Spacing();
         ImGui::TextColored(TransdersalColors::kTextSub, "FINAL PATH");
-        ImGui::TextWrapped("%s", finalPath.generic_u8string().c_str());
+        ImGui::TextWrapped("%s", finalPath.generic_string().c_str());
         if (folderExists) {
             ImGui::TextColored(TransdersalColors::kError, "A folder already exists at this path.");
         }
@@ -481,7 +481,7 @@ void DrawPreferencesSection(EditorState& state, float scale) {
     ImGui::Spacing();
     ImGui::SeparatorText("ENGINE");
     if (!state.hubPreferences.defaultProjectFolder.empty()) {
-        ImGui::Text("Saved folder: %s", state.hubPreferences.defaultProjectFolder.generic_u8string().c_str());
+        ImGui::Text("Saved folder: %s", state.hubPreferences.defaultProjectFolder.generic_string().c_str());
     } else {
         ImGui::TextDisabled("No saved folder yet.");
     }
@@ -507,7 +507,7 @@ void DrawAboutSection(EditorState& state, float scale) {
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH);
     if (len > 0 && len < MAX_PATH) localAppData = std::filesystem::path(buffer) / L"TransdersalEngine";
     if (!localAppData.empty()) {
-        ImGui::Text("Folder: %s", localAppData.generic_u8string().c_str());
+        ImGui::Text("Folder: %s", localAppData.generic_string().c_str());
     }
 }
 

@@ -201,6 +201,21 @@ void DrawContentBrowserPanel(EditorState& state) {
                     if (ImGui::MenuItem("Open Scene") && state.actions.openScene) {
                         state.actions.openScene(asset->path.generic_string());
                     }
+                } else if (asset->type == AssetType::Script) {
+                    if (ImGui::MenuItem("Open Script") && state.actions.openScript) {
+                        state.actions.openScript(asset->path.generic_string());
+                    }
+                    if (ImGui::MenuItem("Assign Script to Selected Actor") && !state.playing) {
+                        if (auto* e = state.project.scene.Find(state.selectedEntity)) {
+                            if (auto* sc = e->FindComponent(Gameplay::ComponentType::ScriptInstance)) {
+                                const Gameplay::Scene before = state.project.scene;
+                                sc->scriptAsset = asset->path.generic_string();
+                                sc->scriptEnabled = true;
+                                state.history.RecordChange("Assign Script", before, state.selectedEntity, state.project.scene, state.selectedEntity);
+                                state.sceneDirty = true;
+                            }
+                        }
+                    }
                 }
                 ImGui::EndPopup();
             }

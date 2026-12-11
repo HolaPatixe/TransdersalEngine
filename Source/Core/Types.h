@@ -53,6 +53,8 @@ enum class AssetType : std::uint8_t {
     Texture,
     Shader,
     Scene,
-    Blueprint
+    Blueprint,
+    Audio,
+    Script
 };
 }

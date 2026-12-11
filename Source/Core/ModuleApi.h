@@ -49,3 +49,9 @@
 #else
 #define TD_PLUGIN_API TD_IMPORT
 #endif
+
+#if defined(TRANSDERSAL_AUDIO_BUILD)
+#define TD_AUDIO_API TD_EXPORT
+#else
+#define TD_AUDIO_API TD_IMPORT
+#endif
