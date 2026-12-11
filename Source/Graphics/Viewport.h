@@ -71,6 +71,13 @@ public:
     void StepFreeCamera(float forwardInput, float rightInput, float upInput, float yawDeltaRad, float pitchDeltaRad, float dt);
     void DollyCamera(float wheelSteps);
     EntityId PickAt(int localX, int localY);
+    // Returns the pick ray (origin + direction) for the given screen-space
+    // position within the viewport.
+    void GetPickRay(int localX, int localY, Vec3& outOrigin, Vec3& outDir) const noexcept;
+    // Intersects the pick ray at the given screen position with a plane.
+    // Returns true and fills outHit when the ray hits the plane.
+    bool PickPlane(int localX, int localY, const Vec3& planePoint, const Vec3& planeNormal,
+        Vec3& outHit) const noexcept;
     void SetShowBuiltinGizmo(bool show) noexcept;
     void SetScene(Gameplay::Scene* scene, EntityId selectedEntity);
     void SetProjectRoot(const std::filesystem::path& rootPath);

@@ -2,6 +2,10 @@
 
 #include "EditorState.h"
 
+namespace Transdersal::Plugin {
+class PluginManager;
+}
+
 namespace Transdersal::EditorUI::Panels {
 
 void DrawProjectHub(EditorState& state, float width, float height);
@@ -20,5 +24,6 @@ void DrawGraphicsSettingsPanel(EditorState& state);
 void DrawGraphicsDiagnosticsPanel(EditorState& state);
 void DrawPlaceActorsPanel(EditorState& state);
 void DrawOutputLogPanel(EditorState& state);
+void DrawPluginManagerPanel(Plugin::PluginManager& manager, bool* p_open);
 
 } // namespace Transdersal::EditorUI::Panels

@@ -1,0 +1,3 @@
+TRANSDERSAL_PLUGIN_MANIFEST 1
+id=com.transdersal.traversal
+entry_library=..\..\evil.dll

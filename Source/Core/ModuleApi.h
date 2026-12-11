@@ -43,3 +43,9 @@
 #else
 #define TD_GAMEPLAY_API TD_IMPORT
 #endif
+
+#if defined(TRANSDERSAL_PLUGIN_BUILD)
+#define TD_PLUGIN_API TD_EXPORT
+#else
+#define TD_PLUGIN_API TD_IMPORT
+#endif

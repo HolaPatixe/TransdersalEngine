@@ -8,6 +8,7 @@
 #include "../Gameplay/RuntimeSimulation.h"
 #include "../Graphics/Viewport.h"
 #include "../Project/Project.h"
+#include "../Plugin/PluginManager.h"
 
 #include <array>
 #include <chrono>
@@ -79,6 +80,7 @@ struct EditorState {
     std::unordered_map<HWND, std::unique_ptr<ImGuiHost>> floatHosts;
 
     WindowManager windowManager;
+    Plugin::PluginManager pluginManager;
     EditorActions actions;
 
     Project project;
@@ -147,6 +149,7 @@ struct EditorState {
     bool outputLogShowErrors = true;
     EntityId renamingEntity = 0;
     std::array<char, 128> renameEntityBuf{};
+    bool show_plugin_manager = false;
 
     // Viewport & ImGuizmo interaction state
     bool viewportHovered = false;

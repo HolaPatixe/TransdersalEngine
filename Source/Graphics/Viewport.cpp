@@ -2790,6 +2790,18 @@ EntityId Viewport::PickAt(int localX, int localY) {
     return hitEntity;
 }
 
+void Viewport::GetPickRay(int localX, int localY, Vec3& outOrigin, Vec3& outDir) const noexcept {
+    POINT pt{localX, localY};
+    impl_->ScreenRay(pt, outOrigin, outDir);
+}
+
+bool Viewport::PickPlane(int localX, int localY, const Vec3& planePoint, const Vec3& planeNormal,
+    Vec3& outHit) const noexcept {
+    Vec3 origin{}, dir{};
+    GetPickRay(localX, localY, origin, dir);
+    return impl_->RayPlaneHit(origin, dir, planePoint, planeNormal, outHit);
+}
+
 void Viewport::SetShowBuiltinGizmo(bool show) noexcept {
     impl_->showBuiltinGizmo = show;
 }

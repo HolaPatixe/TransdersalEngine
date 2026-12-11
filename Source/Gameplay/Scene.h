@@ -10,7 +10,7 @@
 namespace Transdersal::Gameplay {
 enum class PrimitiveType : std::uint8_t { Plane, Cube, Sphere, Cylinder };
 enum class LightType : std::uint8_t { Directional, Point, Spot, Rect };
-enum class ComponentType : std::uint8_t { StaticMesh, Light, Camera, BoxCollider, SphereCollider, RigidBody };
+enum class ComponentType : std::uint8_t { StaticMesh, Light, Camera, BoxCollider, SphereCollider, RigidBody, AudioSource, AudioListener };
 
 struct TransformComponent {
     Vec3 location{};
@@ -47,6 +47,11 @@ struct Component {
     bool isBullet = false;
     std::string meshAsset;
     std::string materialAsset;
+    std::string audioClip;
+    float audioVolume = 1.0f;
+    float audioPitch = 1.0f;
+    bool audioLooping = false;
+    bool audioPlaying = false;
 };
 
 struct Entity {

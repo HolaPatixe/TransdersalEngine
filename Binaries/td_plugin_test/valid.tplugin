@@ -1,0 +1,14 @@
+TRANSDERSAL_PLUGIN_MANIFEST 1
+id=com.transdersal.testplugin
+name=Test Plugin
+version=1.2.3
+api_version=1
+required_engine_version=0.1.0
+platform=windows
+architecture=x64
+module_type=native
+entry_library=TestPlugin.dll
+load_phase=startup
+enabled=1
+dependency=com.transdersal.core
+optional_dependency=com.transdersal.audio

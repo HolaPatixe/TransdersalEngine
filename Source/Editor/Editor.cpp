@@ -11,6 +11,7 @@
 #include "../Core/Log.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <ImGuizmo.h>
 #include <commdlg.h>
 #include <windowsx.h>
@@ -194,6 +195,59 @@ void DrawViewportPanel(EditorState& state) {
         ImGui::Image(reinterpret_cast<ImTextureID>(srv), ImVec2(static_cast<float>(vpW), static_cast<float>(vpH)));
     } else {
         ImGui::Dummy(ImVec2(static_cast<float>(vpW), static_cast<float>(vpH)));
+    }
+
+    // Drag-and-drop target: assets dropped into the viewport are placed into
+    // the scene as entities. Meshes spawn a StaticMesh actor at the drop point.
+    if (!state.playing) {
+        const ImRect dropRect(imgPos, ImVec2(imgPos.x + static_cast<float>(vpW),
+            imgPos.y + static_cast<float>(vpH)));
+        if (ImGui::BeginDragDropTargetCustom(dropRect, ImGui::GetID("##ViewportAssetDrop"))) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("TD_ASSET_PATH",
+                ImGuiDragDropFlags_AcceptBeforeDelivery)) {
+                const std::string dropPath(static_cast<const char*>(payload->Data));
+                // Find the asset record by path.
+                AssetRecord* foundAsset = nullptr;
+                for (auto& a : state.project.assets) {
+                    if (a.path.generic_string() == dropPath) {
+                        foundAsset = &a;
+                        break;
+                    }
+                }
+                if (foundAsset && !foundAsset->missing && foundAsset->type == AssetType::Mesh) {
+                    // Compute placement position on the ground plane (Y=0).
+                    ImVec2 mousePos = ImGui::GetMousePos();
+                    ImVec2 localPos = {mousePos.x - imgPos.x, mousePos.y - imgPos.y};
+                    Vec3 placePos{0.0f, 1.0f, 0.0f};
+                    if (state.viewport.PickPlane(static_cast<int>(localPos.x),
+                        static_cast<int>(localPos.y),
+                        {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, placePos)) {
+                        placePos.y = 0.0f; // snap to ground plane
+                    }
+                    placePos.y += 0.5f; // slight offset above ground
+
+                    const Gameplay::Scene before = state.project.scene;
+                    const EntityId previousSelection = state.selectedEntity;
+                    auto& e = state.project.scene.CreateEntity("Placed " + foundAsset->path.filename().string());
+                    e.transform.location = placePos;
+                    Gameplay::Component sm{};
+                    sm.type = Gameplay::ComponentType::StaticMesh;
+                    sm.meshAsset = dropPath;
+                    sm.materialAsset = ""; // default material
+                    state.project.scene.AddComponent(e.id, sm);
+                    state.selectedEntity = e.id;
+                    state.history.RecordChange("Place Mesh Asset", before, previousSelection,
+                        state.project.scene, e.id);
+                    state.sceneDirty = true;
+                    state.PushToast(L"Placed mesh asset in scene.", 0);
+                } else if (foundAsset && !foundAsset->missing) {
+                    state.PushToast(L"Asset type cannot be placed directly into the scene.", 2);
+                } else {
+                    state.PushToast(L"Asset is missing or invalid.", 2);
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
     }
 
     const bool hovered = ImGui::IsItemHovered();
@@ -402,6 +456,8 @@ void DrawMainMenuAndToolbar(EditorState& state, float width, float& outTopOffset
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem("New Scene (.tscene)...")) { if (state.actions.newScene) state.actions.newScene(); }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Plugin Manager")) { state.show_plugin_manager = true; }
             ImGui::EndMenu();
         }
 
@@ -953,6 +1009,16 @@ public:
         state_.hubPreferences = ProjectManager::LoadHubPreferences();
         state_.hubViewMode = state_.hubPreferences.viewMode;
         state_.hubSortMode = state_.hubPreferences.sortMode;
+
+        // Initialize the plugin infrastructure (discover + load plugins).
+        state_.pluginManager.SetPluginDirectories(
+            std::filesystem::current_path() / "Plugins",
+            state_.project.rootPath.empty()
+                ? std::filesystem::path{}
+                : state_.project.rootPath / "Plugins");
+        state_.pluginManager.DiscoverPlugins(TransdersalCoreVersion());
+        state_.pluginManager.LoadAll();
+
         const std::filesystem::path defaultHubFolder = state_.hubPreferences.defaultProjectFolder.empty()
             ? std::filesystem::current_path() / "Projects"
             : state_.hubPreferences.defaultProjectFolder;
@@ -1224,6 +1290,11 @@ private:
             const int wsW = (std::max)(200, static_cast<int>(w) - 4);
             const int wsH = (std::max)(140, static_cast<int>(h - topOff - botOff) - 4);
             Panels::DrawWorkspace(state_, wsX, wsY, wsW, wsH);
+        }
+
+        // Plugin Manager panel (standalone ImGui window, toggled from Tools menu).
+        if (state_.show_plugin_manager) {
+            Panels::DrawPluginManagerPanel(state_.pluginManager, &state_.show_plugin_manager);
         }
 
         const bool vsync = state_.viewport.RenderOptions().renderer.vsync;
